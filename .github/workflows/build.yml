@@ -1,0 +1,58 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Inject MFi credentials from secrets
+        env:
+          MFI_CERT_B64: ${{ secrets.MFI_CERT_B64 }}
+          MFI_KEY_B64: ${{ secrets.MFI_KEY_B64 }}
+        run: |
+          set -e
+          if [ -z "$MFI_CERT_B64" ] || [ -z "$MFI_KEY_B64" ]; then
+            echo "ERROR: MFi secrets not configured"; exit 1
+          fi
+          printf '%s' "$MFI_CERT_B64" | base64 -d > Reloc/Resources/MFi/certificate.p7b
+          printf '%s' "$MFI_KEY_B64" | base64 -d > Reloc/Resources/MFi/identity.pk8
+          ls -la Reloc/Resources/MFi/
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA
+        run: |
+          rm -rf build/Payload && mkdir -p build/Payload
+          ditto build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/Reloc.app
+          (cd build && zip -qr Reloc.ipa Payload)
+          ls -lh build/Reloc.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-IPA
+          path: build/Reloc.ipa
+          retention-days: 1
+
+      - name: Cleanup credentials
+        if: always()
+        run: rm -f Reloc/Resources/MFi/certificate.p7b Reloc/Resources/MFi/identity.pk8

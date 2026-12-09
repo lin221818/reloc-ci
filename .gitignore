@@ -1,0 +1,9 @@
+build/
+DerivedData/
+*.ipa
+.DS_Store
+xcuserdata/
+
+# MFi credentials are injected from GitHub Secrets at build time
+Reloc/Resources/MFi/*.p7b
+Reloc/Resources/MFi/*.pk8
